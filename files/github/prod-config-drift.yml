@@ -49,7 +49,11 @@ jobs:
       PROJECT_LEAD: ${{ vars.PROJECT_LEAD }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       DRIFT_BRANCH: prod-config-drift
-      # From the "Checkout drift tooling" step, i.e. the ref this run started on.
+      # Copied by the "Copy drift tooling" step from the ref this run started
+      # on. DRIFT_SCRIPT must stay DRIFT_TOOLS_DIR/DRIFT_TOOLS_PATH/... (Actions
+      # can't build one env value from another; the tests check it).
+      DRIFT_TOOLS_DIR: .drift-tools
+      DRIFT_TOOLS_PATH: .ci/scripts/config_split
       DRIFT_SCRIPT: .drift-tools/.ci/scripts/config_split/prod-config-drift.sh
       REPORT_FILE: /tmp/prod-config-drift.md
       GH_TOKEN: ${{ secrets.DRIFT_PR_TOKEN || secrets.GITHUB_TOKEN }}
@@ -76,13 +80,27 @@ jobs:
       # the default branch anyway; on `gh workflow run --ref <branch>` it means
       # the branch's scripts are the ones tested. Must run after the checkout
       # above, which cleans the workspace.
-      - name: Checkout drift tooling from ${{ github.ref_name }}
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          path: .drift-tools
-          sparse-checkout: .ci/scripts/config_split
-          persist-credentials: false
+      #
+      # This copies the files out of the existing clone with `git archive`
+      # rather than a second, nested actions/checkout. That checkout runs
+      # `git submodule foreach` while removing its auth, which fails on any
+      # repo with a gitlink missing from .gitmodules (an orphan submodule).
+      # Tests: tests/prod-config-drift-tooling.test.sh.
+      - name: Copy drift tooling from ${{ github.ref_name }}
+        id: drift-tools
+        run: |
+          set -euo pipefail
+          rm -rf "${DRIFT_TOOLS_DIR}"
+          mkdir -p "${DRIFT_TOOLS_DIR}"
+          # fetch-depth: 0 above brings every branch, so this is a fallback.
+          git cat-file -e "${GITHUB_SHA}^{commit}" 2>/dev/null \
+            || git fetch -q --no-tags --depth=1 origin "${GITHUB_SHA}"
+          if git cat-file -e "${GITHUB_SHA}:${DRIFT_TOOLS_PATH}" 2>/dev/null; then
+            git archive "${GITHUB_SHA}" -- "${DRIFT_TOOLS_PATH}" | tar -x -C "${DRIFT_TOOLS_DIR}"
+            echo "Copied ${DRIFT_TOOLS_PATH} from ${GITHUB_SHA} into ${DRIFT_TOOLS_DIR}/."
+          else
+            echo "${DRIFT_TOOLS_PATH} is not in ${GITHUB_SHA}; the next step will skip."
+          fi
 
       - name: Skip if this project has no config sync directory or drift script
         id: gate
