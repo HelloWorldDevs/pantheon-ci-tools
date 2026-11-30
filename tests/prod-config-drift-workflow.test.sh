@@ -29,21 +29,27 @@ $isCheckout = fn ($s) => strpos($s['uses'] ?? '', 'actions/checkout@') === 0;
 $runOf = fn ($s) => $s['run'] ?? '';
 
 $defaultIdx = $toolsIdx = null;
+$nestedCheckouts = 0;
 foreach ($steps as $i => $s) {
+  if (($s['id'] ?? '') === 'drift-tools') { $toolsIdx = $i; }
   if (!$isCheckout($s)) { continue; }
   $ref = $s['with']['ref'] ?? '';
   if (strpos($ref, 'default_branch') !== false && empty($s['with']['path'])) { $defaultIdx = $i; }
-  if ($ref === '${{ github.sha }}' && !empty($s['with']['path'])) { $toolsIdx = $i; }
+  if (!empty($s['with']['path'])) { $nestedCheckouts++; }
 }
 $check($defaultIdx !== null, 'checks out the default branch at the workspace root');
-$check($toolsIdx !== null, 'checks out the triggering ref (github.sha) into its own path');
+// A nested actions/checkout runs `git submodule foreach`, which fails on repos
+// with an orphan gitlink. Behaviour is covered by prod-config-drift-tooling.test.sh.
+$check($nestedCheckouts === 0, 'no nested actions/checkout (orphan submodules break it)');
+$check($toolsIdx !== null && strpos($runOf($steps[$toolsIdx]), 'git archive "${GITHUB_SHA}"') !== false,
+  'copies the tooling from the triggering ref (GITHUB_SHA)');
 $check($defaultIdx !== null && $toolsIdx !== null && $toolsIdx > $defaultIdx,
-  'tooling checkout runs after the root checkout (which would clean it away)');
+  'tooling copy runs after the root checkout (which would clean it away)');
 
-$toolsPath = $toolsIdx !== null ? rtrim($steps[$toolsIdx]['with']['path'], '/') : '<none>';
-$script = $job['env']['DRIFT_SCRIPT'] ?? '';
-$check($script === $toolsPath . '/.ci/scripts/config_split/prod-config-drift.sh',
-  "DRIFT_SCRIPT points into the tooling checkout (got '{$script}')");
+$env = $job['env'];
+$script = $env['DRIFT_SCRIPT'] ?? '';
+$expected = ($env['DRIFT_TOOLS_DIR'] ?? '<none>') . '/' . ($env['DRIFT_TOOLS_PATH'] ?? '<none>') . '/prod-config-drift.sh';
+$check($script === $expected, "DRIFT_SCRIPT points into the copied tooling (got '{$script}')");
 
 $gate = $drift = null;
 foreach ($steps as $s) {

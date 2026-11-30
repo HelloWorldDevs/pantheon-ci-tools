@@ -28,7 +28,7 @@ fail() { echo "FAIL $1"; FAILURES=$((FAILURES + 1)); }
 git_quiet() { git -c user.name=test -c user.email=test@example.com -c init.defaultBranch=master "$@" >/dev/null 2>&1; }
 
 # Prints a value from the workflow: `env <NAME>` for the job env, `run` for the
-# drift-tools step's script, `uses` for the action that step uses (if any).
+# drift-tools step's script.
 workflow_get() {
   python3 - "${WORKFLOW}" "${STEP_ID}" "$@" <<'PY'
 import sys, yaml
@@ -97,29 +97,16 @@ run_step() {
 ORIGIN="$(make_origin)"
 sha_of() { git -C "${ORIGIN}" rev-parse "$1"; }
 
-# --- Structure -------------------------------------------------------------
-
 if ! workflow_get run >/dev/null 2>&1; then
   fail "workflow has no step with id '${STEP_ID}'"
   echo "1 failure(s)"
   exit 1
 fi
 
+# Structure (no nested checkout, DRIFT_SCRIPT path) is checked in
+# prod-config-drift-workflow.test.sh; this file covers behaviour.
 DIR="$(workflow_get env DRIFT_TOOLS_DIR)"
-PTH="$(workflow_get env DRIFT_TOOLS_PATH)"
 SCRIPT="$(workflow_get env DRIFT_SCRIPT)"
-
-if [ "$(workflow_get uses)" = "" ]; then
-  pass "drift tooling step does not use a nested actions/checkout"
-else
-  fail "drift tooling step still uses '$(workflow_get uses)'"
-fi
-
-if [ "${SCRIPT}" = "${DIR}/${PTH}/prod-config-drift.sh" ]; then
-  pass "DRIFT_SCRIPT lives under DRIFT_TOOLS_DIR/DRIFT_TOOLS_PATH"
-else
-  fail "DRIFT_SCRIPT '${SCRIPT}' is not '${DIR}/${PTH}/prod-config-drift.sh'"
-fi
 
 # --- Behaviour -------------------------------------------------------------
 
