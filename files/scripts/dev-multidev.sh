@@ -2,6 +2,14 @@
 
 set -eo pipefail
 
+# Validate required deploy variables early.
+for required in TERMINUS_TOKEN TERMINUS_SITE; do
+  if [[ -z "${!required:-}" ]]; then
+    echo "${required} is required."
+    exit 1
+  fi
+done
+
 # Authenticate with Terminus
 terminus -n auth:login --machine-token="$TERMINUS_TOKEN"
 
@@ -37,36 +45,42 @@ else
   terminus -n build:env:create "$TERMINUS_SITE.dev" "$TERMINUS_ENV" --yes
 fi
 
-# Detect Framework
-FRAMEWORK="drupal"
-if [ -f "wp-config.php" ] || [ -f "web/wp-config.php" ]; then
-  FRAMEWORK="wordpress"
-fi
-
-if [ "$FRAMEWORK" == "drupal" ]; then
-  # Diagnostic: Get Drush status for debugging
+# Run the CMS's database updates and cache clear on the target environment.
+run_drupal_updates() {
+  local target="$1"
   echo "Drush status:"
-  terminus -n drush "$TERMINUS_SITE.$TERMINUS_ENV" -- status -vvv
-
-  # Update the Drupal database
+  terminus -n drush "$target" -- status -vvv
   echo "Running database updates..."
-  terminus -n drush "$TERMINUS_SITE.$TERMINUS_ENV" -- updatedb -y
-
-  # Clear Drupal caches
+  terminus -n drush "$target" -- updatedb -y
   echo "Clearing Drupal caches..."
-  terminus -n drush "$TERMINUS_SITE.$TERMINUS_ENV" -- cr
-elif [ "$FRAMEWORK" == "wordpress" ]; then
-  # Diagnostic: Get WP-CLI info
+  terminus -n drush "$target" -- cr
+}
+
+run_wordpress_updates() {
+  local target="$1"
   echo "WP-CLI info:"
-  terminus -n wp "$TERMINUS_SITE.$TERMINUS_ENV" -- cli info
-
-  # Update the WordPress database
+  if ! terminus -n wp "$target" -- cli info; then
+    echo "Failed to run WP-CLI in ${target}. Verify WordPress is installed and the environment is healthy."
+    exit 1
+  fi
   echo "Running database updates..."
-  terminus -n wp "$TERMINUS_SITE.$TERMINUS_ENV" -- core update-db
-
-  # Clear WordPress caches
+  if ! terminus -n wp "$target" -- core update-db; then
+    echo "WordPress database update failed in ${target}."
+    exit 1
+  fi
   echo "Clearing WordPress caches..."
-  terminus -n wp "$TERMINUS_SITE.$TERMINUS_ENV" -- cache flush
+  if ! terminus -n wp "$target" -- cache flush; then
+    echo "WordPress cache flush failed in ${target}."
+    exit 1
+  fi
+}
+
+FRAMEWORK="$(bash "$(dirname "$0")/detect_framework.sh")"
+echo "Detected framework: ${FRAMEWORK}"
+if [ "$FRAMEWORK" == "wordpress" ]; then
+  run_wordpress_updates "$TERMINUS_SITE.$TERMINUS_ENV"
+else
+  run_drupal_updates "$TERMINUS_SITE.$TERMINUS_ENV"
 fi
 
 # Clear Pantheon environment cache
@@ -75,7 +89,11 @@ terminus -n env:clear-cache "$TERMINUS_SITE.$TERMINUS_ENV"
 
 # Set secrets (if needed)
 echo "Setting secrets..."
-terminus -n secrets:set "$TERMINUS_SITE.$TERMINUS_ENV" token "$GITHUB_TOKEN" --file='github-secrets.json' --clear --skip-if-empty
+if terminus list --format=list | grep -q '^secrets:set$'; then
+  terminus -n secrets:set "$TERMINUS_SITE.$TERMINUS_ENV" token "$GITHUB_TOKEN" --file='github-secrets.json' --clear --skip-if-empty
+else
+  echo "Terminus secrets:set is not available (plugin missing). Skipping."
+fi
 
 # Ensure connection mode is set to git
 echo "Setting connection mode to git..."

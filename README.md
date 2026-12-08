@@ -73,6 +73,22 @@ but which are test debt. A clean run posts nothing. The post uses the same
 channel; override per project with `SLACK_DEFAULT_CHANNEL`. The Playwright
 job still notifies on failure only.
 
+### WordPress projects
+
+The same pipeline deploys WordPress sites. `dev-multidev.sh` asks
+`.ci/scripts/detect_framework.sh` which CMS it is talking to and runs WP-CLI
+(`core update-db`, `cache flush`) instead of Drush. A `wp-config.php` or a
+`wp-content` directory in the project root, `web/` or `html/` marks a site as
+WordPress. Set `FRAMEWORK=wordpress` or `FRAMEWORK=drupal` to force it.
+
+The `.gitignore` cut marker is optional. Projects without it (common for
+WordPress sites that commit their plugins) keep their `.gitignore` as is.
+Behat, Config Split and the prod config drift job skip themselves on
+WordPress.
+
+Set `THEME_PATH`, `THEME_INSTALL` and `THEME_BUILD` in `.circleci/env_vars.sh`,
+for example `./web/wp-content/themes/your-theme`.
+
 ### Required Environment Variables
 
 Set these in your CI environment:
