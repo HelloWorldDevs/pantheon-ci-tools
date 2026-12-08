@@ -500,8 +500,9 @@ jobs:
     - run:
         name: Preparing code for Pantheon
         command: |
-          # Cutting root .gitignore so composer dependencies can be committed
-          sed -i '1,/^# :::::::::::::::::::::: cut ::::::::::::::::::::::$/d' .gitignore
+          # Cut the dev-only rules from the root .gitignore so composer
+          # dependencies can be committed. No-op when there is no cut marker.
+          bash ./.ci/scripts/prepare-gitignore.sh
 
           # Diagnostic: surface any .gitignore rules that would still exclude
           # built theme assets. If files under THEME_PATH are listed here,

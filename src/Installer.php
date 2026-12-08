@@ -144,6 +144,17 @@ class Installer
             $sourceBase . '/scripts/setup_vars.sh',
             $destBase . '/.ci/scripts/setup_vars.sh'
         );
+        // dev-multidev.sh asks this which CMS to update (Drupal or WordPress).
+        $this->copyFile(
+            $sourceBase . '/scripts/detect_framework.sh',
+            $destBase . '/.ci/scripts/detect_framework.sh'
+        );
+        // Cuts the dev-only .gitignore rules before the Pantheon commit, and
+        // leaves projects without a cut marker alone.
+        $this->copyFile(
+            $sourceBase . '/scripts/prepare-gitignore.sh',
+            $destBase . '/.ci/scripts/prepare-gitignore.sh'
+        );
         // detect_web_root.sh is sourced by setup_vars.sh AND appended to
         // BASH_ENV so every subsequent step re-runs the THEME_PATH
         // normalization after the project's env_vars.sh (which can
